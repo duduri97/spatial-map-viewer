@@ -95,7 +95,7 @@ function renderMenu(): void {
       <li><button type="button" data-action="copy-link"><span aria-hidden="true">🔗</span>현재 화면 링크 복사</button></li>
     </ul>
     <ul class="menu-links">
-      <li><a href="https://duduri97.github.io/?from=portfolio">포트폴리오 허브</a></li>
+      <li><a href="https://duduri97.github.io/?from=portfolio">← duduri97 홈</a></li>
       <li><a href="https://github.com/duduri97/spatial-map-viewer">GitHub 저장소</a></li>
     </ul>
     <p class="menu-note">행정구역·도로·건물·시설·지형은 모두 코드로 만든 가상 데이터입니다.</p>`;
