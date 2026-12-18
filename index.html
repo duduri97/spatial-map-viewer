@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="OpenLayers 2D + Cesium 3D 지도 뷰어 데모. 레이어 스택, 측정·그리기, 통합 검색, 준공 연도 타임라인, 2D↔3D 시점 동기화. 모든 데이터는 합성 샘플입니다." />
+    <title>Spatial Map Viewer · 2D/3D 지도 뷰어 데모</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%234f46e5'/><path d='M8 21l8-11 8 11z' fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round'/><circle cx='16' cy='21' r='2.4' fill='%23fbbf24'/></svg>" />
+  </head>
+  <body>
+    <a class="skip" href="#search-input">검색으로 바로가기</a>
+
+    <main class="stage" id="map-area" aria-label="지도 뷰어">
+      <div id="map2d" class="map2d"></div>
+      <div id="map3d" class="map3d" hidden></div>
+
+      <!-- Top-left: floating search card, quick chips, and the side sheet below it -->
+      <div class="left-col" id="left-col">
+        <form class="searchbox" id="search" role="search" autocomplete="off">
+          <button type="button" class="sb-menu" data-action="menu" aria-label="메뉴 열기" aria-expanded="false" aria-controls="menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <label class="sr" for="search-input">장소·건물·좌표 통합 검색</label>
+          <input id="search-input" type="search" placeholder="샘플시 검색 · 장소, 건물 번호, 좌표" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false" />
+          <button type="submit" class="sb-go" aria-label="검색">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          </button>
+          <ul id="search-results" class="sb-results" role="listbox" hidden></ul>
+        </form>
+        <div class="chips" id="chips" role="group" aria-label="빠른 레이어"></div>
+        <section class="sheet" id="sheet" aria-labelledby="sheet-title" hidden>
+          <header class="sheet-head">
+            <button type="button" class="icon-btn" data-action="sheet-back" aria-label="뒤로" hidden>←</button>
+            <h2 id="sheet-title"></h2>
+            <button type="button" class="icon-btn" data-action="close-sheet" aria-label="패널 닫기">✕</button>
+          </header>
+          <div class="sheet-body" id="sheet-body"></div>
+        </section>
+      </div>
+
+      <nav class="menu" id="menu" aria-label="메뉴" hidden></nav>
+
+      <!-- Top-right: map type and links -->
+      <div class="top-right">
+        <div class="maptype" role="radiogroup" aria-label="지도 유형">
+          <button type="button" role="radio" data-mode="2d" aria-checked="true">2D 지도</button>
+          <button type="button" role="radio" data-mode="3d" aria-checked="false">3D 지형·건물</button>
+        </div>
+        <span class="sample-pill" title="행정구역·도로·건물·시설·지형은 모두 코드로 생성한 가상 데이터입니다.">샘플 데이터</span>
+      </div>
+
+      <!-- Bottom-left: basemap thumbnail -->
+      <div class="basemaps" id="basemaps"></div>
+
+      <!-- Bottom-right: navigation -->
+      <div class="nav-ctrl" id="nav-ctrl">
+        <button type="button" data-action="north" aria-label="북쪽 위로 정렬"><span class="compass" aria-hidden="true"></span></button>
+        <div class="zoom-pair">
+          <button type="button" data-zoom="1" aria-label="확대">+</button>
+          <button type="button" data-zoom="-1" aria-label="축소">−</button>
+        </div>
+        <button type="button" data-action="home" aria-label="처음 위치로">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </button>
+      </div>
+
+      <!-- Bottom-centre: floating tool bar (2D) or year timeline (3D) -->
+      <div class="readout" id="readout" role="status" aria-live="polite" hidden></div>
+      <div class="dock" id="dock"></div>
+
+      <!-- Bottom strip -->
+      <div class="footline" id="footline">
+        <span id="foot-place"></span>
+        <button type="button" class="fl-crs" id="fl-crs" title="좌표계 바꾸기">EPSG:5186</button>
+        <output class="fl-coord" id="coord">-</output>
+        <form class="fl-scale" id="scale-form"><label class="sr" for="scale-input">축척</label><input id="scale-input" inputmode="numeric" aria-label="축척 (입력 후 Enter)" /></form>
+        <span class="fl-attr" id="fl-attr"></span>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      <div class="loading" id="loading" hidden><span class="spinner" aria-hidden="true"></span><span>3D 장면을 준비하는 중…</span></div>
+    </main>
+
+    <dialog id="save-dialog" class="dialog">
+      <form method="dialog">
+        <h2>현재 화면 저장</h2>
+        <p>위치, 켜 둔 레이어와 순서·투명도, 2D/3D, 기준 연도를 이 브라우저에 저장합니다.</p>
+        <label for="save-name">이름</label>
+        <input id="save-name" maxlength="40" placeholder="예: 신축 건물 점검 구역" />
+        <div class="dialog-actions">
+          <button value="cancel" formnovalidate>취소</button>
+          <button value="save" class="primary">저장</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

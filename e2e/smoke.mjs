@@ -1,0 +1,99 @@
+// Headless smoke test against `vite preview`: 2D search/select, 2D -> 3D -> 2D round trip,
+// year timeline, mobile layout, no page errors and no Cesium ion / map-vendor requests.
+import { chromium } from 'playwright';
+
+const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:4173';
+const FORBIDDEN = /cesium\.com|ion\.cesium|virtualearth|bing\.com|mapbox/i;
+
+const browser = await chromium.launch({
+  headless: true,
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+/**
+ * Returns the 2D view once it has stopped changing: three equal reads 300 ms apart (an animation that has
+ * not started its first frame yet can look still for one interval).
+ */
+async function settledView(page) {
+  let last = '';
+  let same = 0;
+  for (let i = 0; i < 40; i++) {
+    const now = JSON.stringify(await page.evaluate(() => window.__mapViewer.view));
+    same = now === last ? same + 1 : 0;
+    if (same >= 2) return JSON.parse(now);
+    last = now;
+    await page.waitForTimeout(300);
+  }
+  return JSON.parse(last);
+}
+
+const fail = (msg) => {
+  throw new Error(msg);
+};
+
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const external = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    if (FORBIDDEN.test(req.url())) external.push(req.url());
+  });
+
+  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__mapViewer && window.__mapViewer.mode === '2d');
+  const visible = await page.evaluate(() => window.__mapViewer.visibleLayers);
+  if (!visible.includes('building')) fail(`building layer should start visible, got ${visible}`);
+  console.log('PASS 2D viewer boots with default layers:', visible.join(', '));
+
+  // Unified search -> place card.
+  await page.fill('#search-input', '0012');
+  await page.waitForSelector('#search-results li[data-hit]');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.place-name:has-text("샘플 건물 0012")');
+  console.log('PASS search "0012" opens the building card');
+
+  // Quick chip toggles a layer.
+  await page.click('[data-chip="cctv"]');
+  await page.waitForFunction(() => window.__mapViewer.visibleLayers.includes('cctv'));
+  console.log('PASS quick chip turns the CCTV layer on');
+
+  // 2D -> 3D -> 2D keeps the centre. Wait for the search fly-to animation to settle first.
+  const before = await settledView(page);
+  await page.click('[data-mode="3d"]');
+  await page.waitForFunction(() => window.__mapViewer.mode === '3d' && window.__mapViewer.viewer3d, null, { timeout: 60_000 });
+  await page.waitForSelector('.timeline .tl-range');
+  console.log('PASS 3D mode opens (Cesium, no ion token)');
+
+  await page.evaluate(() => {
+    const r = document.querySelector('.tl-range');
+    r.value = '2021';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(() => window.__mapViewer.year === 2021);
+  await page.waitForSelector('.tl-top strong:has-text("2021년까지 준공")');
+  console.log('PASS year timeline filters buildings to 2021');
+
+  await page.click('[data-mode="2d"]');
+  await page.waitForFunction(() => window.__mapViewer.mode === '2d');
+  const after = await page.evaluate(() => window.__mapViewer.view);
+  const driftM = Math.hypot((after.lat - before.lat) * 110_574, (after.lon - before.lon) * 89_800);
+  if (driftM > 1) fail(`2D -> 3D -> 2D moved the centre by ${driftM.toFixed(2)} m`);
+  console.log(`PASS 2D -> 3D -> 2D centre drift ${driftM.toFixed(4)} m`);
+
+  // Mobile: no horizontal overflow, bottom sheet opens.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/?m=mobile`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__mapViewer && window.__mapViewer.mode === '2d');
+  await page.click('[data-open="layers"]');
+  await page.waitForSelector('#sheet:not([hidden])');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  if (overflow) fail('horizontal overflow at 375px');
+  console.log('PASS 375px layout without horizontal overflow');
+
+  if (external.length) fail(`unexpected vendor requests: ${external.slice(0, 3).join(', ')}`);
+  if (pageErrors.length) fail(`page errors: ${pageErrors.join(' | ')}`);
+  console.log('PASS 0 page errors, 0 Cesium ion / vendor requests');
+} finally {
+  await browser.close();
+}
