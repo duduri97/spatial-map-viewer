@@ -6,6 +6,7 @@
     <meta name="description" content="OpenLayers 2D + Cesium 3D 지도 뷰어 데모. 레이어 스택, 측정·그리기, 통합 검색, 준공 연도 타임라인, 2D↔3D 시점 동기화. 모든 데이터는 합성 샘플입니다." />
     <title>Spatial Map Viewer · 2D/3D 지도 뷰어 데모</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%234f46e5'/><path d='M8 21l8-11 8 11z' fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round'/><circle cx='16' cy='21' r='2.4' fill='%23fbbf24'/></svg>" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" crossorigin="anonymous" />
   </head>
   <body>
     <a class="skip" href="#search-input">검색으로 바로가기</a>
@@ -47,7 +48,20 @@
           <button type="button" role="radio" data-mode="3d" aria-checked="false">3D 지형·건물</button>
         </div>
         <div class="top-links">
-          <a class="home-pill" href="https://duduri97.github.io/#projects">← duduri97</a>
+          <div class="d-pill-bar">
+            <a class="d-logo" href="https://duduri97.github.io/#projects" aria-label="duduri97 홈으로"><i aria-hidden="true">d</i>duduri97</a>
+            <details class="d-menu" id="d-menu">
+              <summary>다른 데모</summary>
+              <div class="d-drop">
+                <a href="https://duduri97.github.io/">🏠 홈</a>
+                <a href="https://duduri97.github.io/world/">🌏 포트폴리오 월드<small>NEW</small></a>
+                <a href="https://duduri97.github.io/spatial-map-viewer/" aria-current="page">🗺️ 2D·3D 지도 뷰어</a>
+                <a href="https://duduri97.github.io/realtime-3d-twin/">🏙️ 3D 디지털 트윈</a>
+                <a href="https://duduri97.github.io/spatial-data-qa/">✅ 공간데이터 QA</a>
+                <a href="https://duduri97.github.io/#tools">🧰 작은 도구</a>
+              </div>
+            </details>
+          </div>
           <span class="sample-pill" title="행정구역·도로·건물·시설·지형은 모두 코드로 생성한 가상 데이터입니다.">샘플 데이터</span>
         </div>
       </div>

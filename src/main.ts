@@ -1,6 +1,13 @@
 import 'ol/ol.css';
 import './styles.css';
 
+// Close the shared "other demos" menu on outside click or Escape.
+const demoMenu = document.getElementById('d-menu') as HTMLDetailsElement | null;
+if (demoMenu) {
+  document.addEventListener('click', (e) => { if (demoMenu.open && !demoMenu.contains(e.target as Node)) demoMenu.open = false; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') demoMenu.open = false; });
+}
+
 import { Map2D, type BasemapId, type DrawKind, type SelectedFeature } from './map2d';
 import type { Layers3D, Map3D } from './map3d';
 import { CATEGORIES, LAYERS, getDef, initialStack, moveLayer, setAllVisible, setOpacity, setVisible, type CategoryId } from './state/layerState';

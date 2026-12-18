@@ -1,3 +1,4 @@
+@import './ds-tokens.css';
 /* Light, card-on-map UI: floating search card, quick chips, side sheet, bottom tool bar. */
 :root {
   --ink: #1f2937;
@@ -220,9 +221,9 @@ input[type='range'] { accent-color: var(--accent); width: 100%; margin: 0; heigh
 .maptype { display: flex; background: var(--card); border-radius: 20px; box-shadow: var(--shadow); padding: 3px; }
 .maptype button { border: 0; background: none; height: 34px; padding: 0 14px; border-radius: 17px; font-size: 13px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .maptype button[aria-checked='true'] { background: var(--ink); color: #fff; }
-.top-links { display: flex; gap: 6px; align-items: center; }
-.home-pill { background: #fff; color: #1f2937; border: 1px solid #e5e7eb; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; box-shadow: var(--shadow); text-decoration: none; }
-.home-pill:hover { color: #4338ca; border-color: #c7d2fe; }
+.top-links { display: flex; gap: 6px; align-items: center; order: -1; position: relative; z-index: 2; }
+.top-links .d-pill-bar { box-shadow: var(--shadow); }
+.top-links .d-drop { right: 0; }
 .sample-pill { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; box-shadow: var(--shadow); }
 
 /* ------------------------------------------------------- basemaps */
@@ -332,7 +333,7 @@ body[data-mode='3d'] .readout { bottom: 122px; }
   .top-right { top: 112px; right: 8px; }
   .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: auto; max-width: calc(100vw - 16px); }
   .maptype button { padding: 0 10px; height: 30px; font-size: 12px; }
-  .sample-pill, .home-pill { display: none; }
+  .sample-pill { display: none; }
   /* The sheet becomes a bottom sheet over the map. */
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 58vh; border-radius: 16px 16px 0 0; z-index: 20; }
   .sheet::before { content: ''; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line-2); margin: 8px auto 0; }
