@@ -8,6 +8,19 @@ if (demoMenu) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') demoMenu.open = false; });
 }
 
+declare global {
+  interface Window {
+    portalBeacon?: { trackAction(): void };
+  }
+}
+// First real use of the viewer: moving the map, pressing a control or searching. The shared beacon counts it once.
+const countUse = (e: Event) => {
+  if (!e.isTrusted) return;
+  const on = e.type === 'click' ? 'button' : e.type === 'submit' ? 'form' : '.map2d, .map3d';
+  if ((e.target as Element).closest(on)) window.portalBeacon?.trackAction();
+};
+for (const type of ['pointerdown', 'wheel', 'click', 'submit']) document.addEventListener(type, countUse, { capture: true, passive: true });
+
 import { Map2D, type BasemapId, type DrawKind, type SelectedFeature } from './map2d';
 import type { Layers3D, Map3D } from './map3d';
 import { CATEGORIES, LAYERS, getDef, initialStack, moveLayer, setAllVisible, setOpacity, setVisible, type CategoryId } from './state/layerState';
