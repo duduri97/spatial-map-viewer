@@ -288,6 +288,36 @@ body[data-mode='3d'] .readout { bottom: 122px; }
 .tl-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); padding: 0 2px; font-variant-numeric: tabular-nums; }
 .tl-ticks .is-current { color: #be185d; font-weight: 800; }
 
+/* replay of recorded requests */
+.dock.replay { display: grid; gap: 8px; padding: 12px 14px 8px; width: min(520px, calc(100% - 24px)); overflow: visible; }
+.dock.replay p { margin: 0; }
+.dock.replay > small { color: var(--muted); font-size: 11.5px; text-align: center; margin-top: -4px; }
+.rp-line { font-weight: 600; font-size: 14px; text-align: center; text-wrap: balance; word-break: keep-all; }
+.rp-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--soft); border-radius: 12px; padding: 4px; }
+.rp-switch button { border: 0; background: none; border-radius: 9px; padding: 6px 10px; display: flex; align-items: baseline; justify-content: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+.rp-switch b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.rp-switch button[aria-checked='true'] { background: var(--card); box-shadow: var(--shadow); color: var(--ink); }
+.rp-switch button[aria-checked='true'][data-replay-version='before'] b { color: #be123c; }
+.rp-switch button[aria-checked='true'][data-replay-version='after'] b { color: #15803d; }
+.rp-bar { display: flex; align-items: center; gap: 10px; }
+.rp-bar .rp-range { flex: 1; min-width: 0; }
+.rp-bar .pill-btn { white-space: nowrap; }
+.rp-foot { font-size: 11.5px; color: var(--muted); text-align: center; }
+.chip.replay { background: var(--ink); color: #fff; }
+.chip.replay:hover { background: #111827; }
+body.is-replay .basemaps { display: none; }
+.call-card { position: absolute; left: 50%; bottom: 232px; transform: translateX(-50%); z-index: 9; background: #202124; color: #fff; border-radius: 14px; box-shadow: var(--shadow-lg); padding: 10px 40px 10px 16px; width: max-content; max-width: calc(100% - 24px); font-size: 13px; }
+.call-card strong { font-size: 15px; }
+.call-card p { margin: 2px 0 0; }
+.call-card .icon-btn { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; color: #cbd5e1; }
+.call-card .icon-btn:hover { background: #374151; }
+.call-card ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.call-card li i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+.cc-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 7px 0; min-width: 250px; }
+.cc-wait { background: #fb7185; }
+.cc-hold { background: #38bdf8; }
+.cc-rest { background: #94a3b8; }
+
 /* ------------------------------------------------------- footline */
 .footline { position: absolute; right: 0; bottom: 0; z-index: 8; display: flex; align-items: center; gap: 10px; height: 22px; padding: 0 10px; background: rgba(255, 255, 255, 0.82); backdrop-filter: blur(4px); font-size: 11.5px; color: var(--ink-2); border-top-left-radius: 8px; white-space: nowrap; max-width: 100%; overflow: hidden; }
 .footline a { color: var(--ink-2); }
@@ -348,12 +378,25 @@ body[data-mode='3d'] .readout { bottom: 122px; }
   .dock .tool { width: 38px; height: 38px; }
   .dock .tool[data-tip]:hover::after { display: none; }
   .timeline { width: calc(100% - 16px); }
+  .dock.replay { width: calc(100% - 16px); }
+  .call-card { bottom: 226px; }
+  body.is-replay .nav-ctrl { display: none; }
   .readout { bottom: 150px; font-size: 12px; white-space: normal; text-align: center; width: max-content; }
   body[data-mode='3d'] .readout { bottom: 150px; }
   .footline { left: 0; border-radius: 0; gap: 8px; }
   .fl-coord { min-width: 0; }
   #foot-place { display: none; }
   .menu { width: min(300px, 86vw); }
+}
+/* A phone on its side: the replay panel gets lower and moves out of the middle. */
+@media (max-height: 480px) {
+  .dock.replay { left: auto; right: 12px; transform: none; width: min(340px, 46vw); bottom: 28px; gap: 5px; padding: 8px 12px 6px; }
+  .dock.replay > small { display: none; }
+  .rp-line { font-size: 13px; }
+  .rp-switch b { font-size: 16px; }
+  .call-card { left: 12px; bottom: 28px; transform: none; max-width: 48vw; }
+  .cc-bar { min-width: 0; width: 100%; }
+  body.is-replay .nav-ctrl { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

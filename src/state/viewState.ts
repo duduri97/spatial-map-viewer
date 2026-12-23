@@ -1,4 +1,5 @@
 import { parseStack, serializeStack, type LayerStack } from './layerState';
+import type { RecordKey } from '../replay/replay';
 import { YEAR_MAX, YEAR_MIN } from '../geo/sampleData';
 
 export type ViewMode = '2d' | '3d';
@@ -10,6 +11,8 @@ export interface ViewState {
   zoom: number;
   stack: LayerStack;
   year: number;
+  /** A recording being replayed over the 3D city. */
+  replay?: RecordKey;
 }
 
 /** Share link hash: #m=2d&c=125.62,36.21&z=15.2&y=2025&l=... */
@@ -20,6 +23,7 @@ export function encodeHash(state: ViewState): string {
   p.set('z', state.zoom.toFixed(2));
   p.set('y', String(state.year));
   p.set('l', serializeStack(state.stack));
+  if (state.mode === '3d' && state.replay) p.set('r', state.replay);
   return `#${p.toString()}`;
 }
 
@@ -39,6 +43,7 @@ export function decodeHash(hash: string, fallback: ViewState): ViewState {
     lat: centerOk ? lat : fallback.lat,
     zoom: Number.isFinite(zoom) && zoom >= 3 && zoom <= 21 ? zoom : fallback.zoom,
     year: Number.isInteger(year) && year >= YEAR_MIN && year <= YEAR_MAX ? year : fallback.year,
+    replay: p.get('m') === '3d' && (p.get('r') === 'pool' || p.get('r') === 'day') ? (p.get('r') as RecordKey) : undefined,
     stack: p.has('l') ? parseStack(p.get('l')) : fallback.stack,
   };
 }

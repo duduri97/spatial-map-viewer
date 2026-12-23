@@ -66,6 +66,13 @@ describe('view state', () => {
     expect(decoded.stack).toEqual(state.stack);
   });
 
+  it('keeps the recording being replayed, in 3D only', () => {
+    const hash = encodeHash({ ...fallback, mode: '3d', replay: 'day' });
+    expect(decodeHash(hash, fallback).replay).toBe('day');
+    expect(decodeHash(hash.replace('m=3d', 'm=2d'), fallback).replay).toBeUndefined();
+    expect(decodeHash('#m=3d&r=other', fallback).replay).toBeUndefined();
+  });
+
   it('falls back on invalid values', () => {
     const d = decodeHash('#m=x&c=999,abc&z=99&y=1800', fallback);
     expect(d).toEqual(fallback);

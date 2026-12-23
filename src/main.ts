@@ -30,6 +30,8 @@ import { parseCoordinateQuery, transformPoint, type SupportedCrs } from './geo/c
 import { resolutionForScale, scaleDenominator } from './geo/cameraMath';
 import { formatScale, parseScale } from './geo/format';
 import { $, debounce, esc, icon, toast } from './ui/dom';
+import { RECORDS, ReplayPanel, isRecordKey } from './replay/panel';
+import type { RecordKey, Version } from './replay/replay';
 import { HIDDEN_PROPERTIES, PROPERTY_LABELS, formatValue } from './ui/labels';
 
 const MERCATOR_Z0 = 156543.03392804097;
@@ -60,6 +62,7 @@ let layers3d: Layers3D = {
   basemap,
 };
 let map3d: Map3D | null = null;
+const replay = new ReplayPanel();
 let map3dLoading: Promise<Map3D> | null = null;
 
 const map2d = new Map2D($('#map2d'), { lon: state.lon, lat: state.lat, resolution: zoomToRes(state.zoom), rotation: 0, zoom: state.zoom });
@@ -91,10 +94,18 @@ const CHIPS_3D: { id: Layer3DKey; label: string; emoji: string }[] = [
 ];
 
 function renderChips(): void {
+  if (replay.key) {
+    $('#chips').innerHTML = `${(Object.keys(RECORDS) as RecordKey[])
+      .map((k) => `<button type="button" class="chip" data-replay="${k}" aria-pressed="${replay.key === k}"><span aria-hidden="true">${RECORDS[k].emoji}</span>${RECORDS[k].title}</button>`)
+      .join('')}<button type="button" class="chip more" data-action="replay-close">재생 닫기 ✕</button>`;
+    $('#chips').scrollLeft = 0;
+    return;
+  }
   const chips =
     state.mode === '3d'
       ? CHIPS_3D.map((c) => `<button type="button" class="chip" data-chip3d="${c.id}" aria-pressed="${layers3d[c.id].on}"><span aria-hidden="true">${c.emoji}</span>${c.label}</button>`)
       : CHIPS_2D.map((c) => `<button type="button" class="chip" data-chip="${c.id}" aria-pressed="${isOn(c.id)}"><span aria-hidden="true">${c.emoji}</span>${c.label}</button>`);
+  if (state.mode === '3d') chips.unshift('<button type="button" class="chip replay" data-replay="pool"><span aria-hidden="true">🛵</span>요청 재생</button>');
   chips.push(`<button type="button" class="chip more" data-open="${state.mode === '3d' ? 'scene' : 'layers'}">${state.mode === '3d' ? '3D 설정' : '레이어 더보기'} ›</button>`);
   $('#chips').innerHTML = chips.join('');
 }
@@ -111,6 +122,7 @@ function renderMenu(): void {
   $('#menu').innerHTML = `<div class="menu-head"><span class="brand-mark" aria-hidden="true"></span><div><strong>Spatial Map Viewer</strong><small>OpenLayers 2D · Cesium 3D 데모</small></div></div>
     <ul>
       ${items.map(([v, e, l]) => `<li><button type="button" data-open="${v}"><span aria-hidden="true">${e}</span>${l}</button></li>`).join('')}
+      <li><button type="button" data-replay="pool"><span aria-hidden="true">🛵</span>요청 기록 재생</button></li>
       <li><button type="button" data-action="save-map"><span aria-hidden="true">💾</span>현재 화면 저장</button></li>
       <li><button type="button" data-action="copy-link"><span aria-hidden="true">🔗</span>현재 화면 링크 복사</button></li>
     </ul>
@@ -332,6 +344,13 @@ const TOOLS_2D: { id: string; label: string; icon: string }[] = [
 
 function renderDock(): void {
   const dock = $('#dock');
+  if (replay.key) {
+    dock.className = 'dock replay';
+    dock.setAttribute('role', 'group');
+    dock.setAttribute('aria-label', '요청 기록 재생');
+    dock.innerHTML = replay.html();
+    return;
+  }
   if (state.mode === '3d') {
     const ticks = [];
     for (let y = YEAR_MIN; y <= YEAR_MAX; y++) ticks.push(`<span class="${y === layers3d.year ? 'is-current' : ''}">${y}</span>`);
@@ -361,6 +380,8 @@ function renderDock(): void {
     <button type="button" class="tool" data-action="clear" aria-label="측정·메모 지우기" data-tip="지우기">${icon('clear')}</button>
     <button type="button" class="tool" data-action="export" aria-label="지도 이미지 저장" data-tip="PNG 저장">${icon('export')}</button>`;
 }
+
+const dockFocus = (selector: string) => (document.querySelector(selector) as HTMLElement | null)?.focus();
 
 function setReadout(text: string | null): void {
   const el = $('#readout');
@@ -450,6 +471,7 @@ async function switchMode(mode: ViewMode): Promise<void> {
   selectTool('pan');
   stopPlay();
   onSelected(null);
+  closeReplay();
   if (mode === '3d') {
     const view = map2d.getView();
     const loading = $('#loading');
@@ -483,6 +505,35 @@ async function switchMode(mode: ViewMode): Promise<void> {
   document.body.dataset.mode = state.mode;
   document.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === state.mode)));
   renderAll();
+  syncHash();
+}
+
+/* --------------------------------------------------------------- replay */
+
+async function openReplay(key: RecordKey): Promise<void> {
+  setMenu(false);
+  if (state.mode !== '3d') await switchMode('3d');
+  if (!map3d) return;
+  selectTool('pan');
+  stopPlay();
+  openSheet(null);
+  if (!(await replay.open(map3d, key))) return;
+  // At night and with see-through buildings the requests are easy to follow. Closing puts the scene back.
+  map3d.update({ basemap: 'sample-dark', buildings: { on: true, opacity: 40 }, boundaries: { on: false } });
+  document.body.classList.add('is-replay');
+  renderChips();
+  renderDock();
+  syncHash();
+}
+
+function closeReplay(): void {
+  if (!replay.key) return;
+  replay.close();
+  map3d?.update({ basemap, buildings: layers3d.buildings, boundaries: layers3d.boundaries });
+  document.body.classList.remove('is-replay');
+  renderChips();
+  $('#chips').scrollLeft = 0;
+  renderDock();
   syncHash();
 }
 
@@ -642,12 +693,13 @@ const CRS_CYCLE: SupportedCrs[] = ['EPSG:5186', 'EPSG:4326', 'EPSG:3857'];
 
 const syncHash = debounce(() => {
   const v = currentView();
-  state = { ...state, lon: v.lon, lat: v.lat, zoom: resToZoom(v.resolution), year: layers3d.year };
+  state = { ...state, lon: v.lon, lat: v.lat, zoom: resToZoom(v.resolution), year: layers3d.year, replay: replay.key ?? undefined };
   history.replaceState(null, '', encodeHash(state));
 }, 300);
 
 function applyState(next: ViewState): void {
   selectTool('pan');
+  closeReplay();
   const targetMode = next.mode;
   state = { ...next, mode: state.mode };
   layers3d = { ...layers3d, year: next.year };
@@ -655,8 +707,15 @@ function applyState(next: ViewState): void {
   const view = { lon: next.lon, lat: next.lat, resolution: zoomToRes(next.zoom), rotation: 0 };
   map2d.setView(view);
   map3d?.update({ year: next.year });
-  if (targetMode !== state.mode) void switchMode(targetMode).then(() => map3d?.setFromView(view));
-  else if (state.mode === '3d') map3d?.setFromView(view);
+  if (targetMode !== state.mode) {
+    void switchMode(targetMode).then(() => {
+      map3d?.setFromView(view);
+      if (next.replay) void openReplay(next.replay);
+    });
+  } else if (state.mode === '3d') {
+    map3d?.setFromView(view);
+    if (next.replay) void openReplay(next.replay);
+  }
   renderAll();
 }
 
@@ -701,6 +760,13 @@ document.addEventListener('click', async (e) => {
   const d = btn.dataset;
 
   if (d.mode) return void (await switchMode(d.mode as ViewMode));
+  if (isRecordKey(d.replay)) return void (await openReplay(d.replay));
+  if (d.replayVersion) {
+    replay.setVersion(d.replayVersion as Version);
+    renderDock();
+    dockFocus(`[data-replay-version="${d.replayVersion}"]`);
+    return;
+  }
   if (d.open) {
     setMenu(false);
     return openSheet(sheet === d.open ? null : (d.open as SheetView));
@@ -779,6 +845,14 @@ document.addEventListener('click', async (e) => {
       return state.mode === '3d' ? map3d?.resetNorth() : map2d.resetNorth();
     case 'home':
       return goHome();
+    case 'replay-play':
+      return replay.toggle();
+    case 'replay-look':
+      return replay.showTelling();
+    case 'replay-uncall':
+      return replay.pick(-1);
+    case 'replay-close':
+      return closeReplay();
     case 'play':
       return togglePlay();
     case 'clear':
@@ -878,6 +952,8 @@ document.addEventListener('input', (e) => {
       layers3d = { ...layers3d, [key]: { ...layers3d[key], opacity: value } };
     }
     map3d?.update({ [key]: layers3d[key] });
+  } else if (t.classList.contains('rp-range')) {
+    replay.seek(Number(t.value));
   } else if (t.classList.contains('tl-range')) {
     stopPlay();
     setYear(Number(t.value));
@@ -942,6 +1018,7 @@ document.addEventListener('keydown', (e) => {
     searchInput.focus();
   } else if (e.key === 'Escape') {
     if (activeTool !== 'pan') selectTool('pan');
+    replay.pick(-1);
     setMenu(false);
     if (basemapOpen) {
       basemapOpen = false;
@@ -976,8 +1053,9 @@ renderAll();
   showCoord(v.lon, v.lat);
 }
 if (state.mode === '3d') {
+  const asked = state.replay;
   state = { ...state, mode: '2d' };
-  void switchMode('3d');
+  void switchMode('3d').then(() => (asked ? openReplay(asked) : undefined));
 }
 
 // Read-only hook for the end-to-end smoke test.
@@ -993,6 +1071,10 @@ if (state.mode === '3d') {
   },
   get year() {
     return layers3d.year;
+  },
+  get replay() {
+    const r = map3d?.replay;
+    return r ? { key: replay.key, t: r.t, playing: r.playing, selected: r.selected } : null;
   },
   /** Cesium viewer for automated checks (null until 3D has been opened). */
   get viewer3d() {

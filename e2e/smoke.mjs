@@ -81,6 +81,26 @@ try {
   if (driftM > 1) fail(`2D -> 3D -> 2D moved the centre by ${driftM.toFixed(2)} m`);
   console.log(`PASS 2D -> 3D -> 2D centre drift ${driftM.toFixed(4)} m`);
 
+  // Replay of the recorded requests: opens from the link, runs, explains one request, switches and closes.
+  await page.goto(`${BASE}/?m=replay#m=3d&r=pool`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.dock.replay .rp-switch', { timeout: 60_000 });
+  await page.waitForFunction(() => window.__mapViewer.replay?.t > 200, null, { timeout: 60_000 });
+  const numbers = () => page.locator('.rp-switch b').allTextContents();
+  const pool = await numbers();
+  await page.click('[data-action="replay-look"]');
+  await page.waitForSelector('#call-card:not([hidden]) .cc-bar');
+  await page.waitForFunction(() => !window.__mapViewer.replay.playing && window.__mapViewer.replay.selected >= 0);
+  await page.click('[data-replay-version="after"]');
+  await page.waitForSelector('[data-replay-version="after"][aria-checked="true"]');
+  console.log(`PASS replay of the pool recording: ${pool.join(' -> ')}`);
+  await page.click('.chip[data-replay="day"]');
+  await page.waitForSelector('.chip[data-replay="day"][aria-pressed="true"]');
+  const day = await numbers();
+  if (day.join() !== '400건,200건') fail(`the day recording should let 400, then 200 through, got ${day}`);
+  await page.click('[data-action="replay-close"]');
+  await page.waitForSelector('.timeline .tl-range');
+  console.log(`PASS replay of the day recording: ${day.join(' -> ')}, closed`);
+
   // Mobile: no horizontal overflow, bottom sheet opens.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE}/?m=mobile`, { waitUntil: 'domcontentloaded' });

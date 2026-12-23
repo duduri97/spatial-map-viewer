@@ -42,10 +42,11 @@ import {
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
 import type { BuildingProps, SampleData } from './geo/sampleData';
-import { sampleTerrainHeight, YEAR_MAX } from './geo/sampleData';
+import { AREA_SIZE_M, sampleTerrainHeight, toLonLat, YEAR_MAX } from './geo/sampleData';
 import { DEFAULT_PITCH, cameraToView, viewToCamera, type MapView2D } from './geo/cameraMath';
 import { formatLength } from './geo/format';
 import type { BasemapId, SelectedFeature } from './map2d';
+import { Replay3D, type Playing } from './replay/replay3d';
 
 const USE_COLORS: Record<string, string> = { 주거: '#93c5fd', 상업: '#fbbf24', 업무: '#c4b5fd', 공공: '#6ee7b7' };
 const NEW_COLOR = '#f472b6';
@@ -83,6 +84,9 @@ export class Map3D {
   private measureEntities: Entity[] = [];
   private measureLine: Entity | null = null;
   private onMeasure: ((text: string, done: boolean) => void) | null = null;
+  /** Recorded requests over the city, while that is open. */
+  replay: Replay3D | null = null;
+  private onCall: ((i: number) => void) | null = null;
 
   constructor(container: HTMLElement, data: SampleData, initial: Layers3D) {
     this.data = data;
@@ -121,6 +125,10 @@ export class Map3D {
     this.handler.setInputAction(() => this.finishMeasure(), ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
     this.handler.setInputAction((e: { endPosition: Cartesian2 }) => {
       if (this.measuring) return;
+      if (this.replay) {
+        scene.canvas.style.cursor = this.replay.pick(e.endPosition) >= 0 ? 'pointer' : '';
+        return;
+      }
       const picked = scene.pick(e.endPosition);
       scene.canvas.style.cursor = picked?.id && this.buildingOf(picked.id) ? 'pointer' : '';
     }, ScreenSpaceEventType.MOUSE_MOVE);
@@ -415,6 +423,7 @@ export class Map3D {
     if (terrainChanged) this.viewer.terrainProvider = this.makeTerrain();
     if (next.buildings || next.year !== undefined || terrainChanged) this.applyBuildings();
     if (next.boundaries) this.applyBoundaries();
+    if (terrainChanged) this.replay?.refresh();
   }
 
   /** Buildings visible for the selected year, newest first, for the side panel summary. */
@@ -441,6 +450,10 @@ export class Map3D {
       if (point) this.addMeasurePoint(point);
       return;
     }
+    if (this.replay) {
+      this.onCall?.(this.replay.pick(position));
+      return;
+    }
     const picked = this.viewer.scene.pick(position);
     this.select(picked?.id ? this.buildingOf(picked.id) ?? null : null);
   }
@@ -464,6 +477,35 @@ export class Map3D {
     this.select(b);
     this.flyTo(b.center[0], b.center[1], 520);
     return true;
+  }
+
+  /** Shows a recording; `onTick` runs whenever its time moves, `onCall` with the request clicked or -1. */
+  openReplay(playing: Playing, onTick: () => void, onCall: (i: number) => void): Replay3D {
+    this.select(null);
+    const first = !this.replay;
+    this.onCall = onCall;
+    this.replay ??= new Replay3D(this.viewer, this.data, (lon, lat) => this.terrainBase(lon, lat), onTick);
+    this.replay.load(playing);
+    if (first) this.lookAtServer();
+    return this.replay;
+  }
+
+  closeReplay(): void {
+    this.replay?.destroy();
+    this.replay = null;
+    this.onCall = null;
+  }
+
+  private lookAtServer(): void {
+    const { clientWidth, clientHeight } = this.viewer.scene.canvas;
+    const upright = clientWidth < clientHeight;
+    const low = clientHeight < 480;
+    // Aims in front of the server, so that it and the waiting line stand above the panel.
+    const [lon, lat] = toLonLat(AREA_SIZE_M / 2, AREA_SIZE_M / 2 - (upright ? 90 : low ? 10 : 130));
+    this.viewer.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(lon, lat, this.terrainBase(lon, lat) + 20), 1), {
+      offset: new HeadingPitchRange(0, CesiumMath.toRadians(-32), upright || low ? 900 : 720),
+      duration: 1.2,
+    });
   }
 
   private pickGround(position: Cartesian2): Cartesian3 | undefined {
