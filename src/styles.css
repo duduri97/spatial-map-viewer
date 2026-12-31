@@ -303,9 +303,9 @@ body[data-mode='3d'] .readout { bottom: 122px; }
 .rp-bar .rp-range { flex: 1; min-width: 0; }
 .rp-bar .pill-btn { white-space: nowrap; }
 .rp-foot { font-size: 11.5px; color: var(--muted); text-align: center; }
-.chip.replay { background: var(--ink); color: #fff; }
-.chip.replay:hover { background: #111827; }
-body.is-replay .basemaps { display: none; }
+.chip.replay, .chip.city { background: var(--ink); color: #fff; }
+.chip.replay:hover, .chip.city:hover { background: #111827; }
+body.is-replay .basemaps, body.is-city .basemaps { display: none; }
 .call-card { position: absolute; left: 50%; bottom: 232px; transform: translateX(-50%); z-index: 9; background: #202124; color: #fff; border-radius: 14px; box-shadow: var(--shadow-lg); padding: 10px 40px 10px 16px; width: max-content; max-width: calc(100% - 24px); font-size: 13px; }
 .call-card strong { font-size: 15px; }
 .call-card p { margin: 2px 0 0; }
@@ -378,6 +378,8 @@ body.is-replay .basemaps { display: none; }
   .dock .tool { width: 38px; height: 38px; }
   .dock .tool[data-tip]:hover::after { display: none; }
   .timeline { width: calc(100% - 16px); }
+  .tl-top strong { white-space: nowrap; }
+  .tl-new { display: none; }
   .dock.replay { width: calc(100% - 16px); }
   .call-card { bottom: 226px; }
   body.is-replay .nav-ctrl { display: none; }

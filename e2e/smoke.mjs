@@ -1,8 +1,12 @@
 // Headless smoke test against `vite preview`: 2D search/select, 2D -> 3D -> 2D round trip,
 // year timeline, mobile layout, no page errors and no Cesium ion / map-vendor requests.
 import { chromium } from 'playwright';
+import { BUILDING_COUNT, USES, buildCity } from '../src/city/city.ts';
 
 const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:4173';
+// Measured 67 files and 12.1 MB (about a quarter of that compressed), plus some room.
+const MAX_FIRST_FILES = 85;
+const MAX_FIRST_BYTES = 15_000_000;
 const FORBIDDEN = /cesium\.com|ion\.cesium|virtualearth|bing\.com|mapbox/i;
 
 const browser = await chromium.launch({
@@ -100,6 +104,37 @@ try {
   await page.click('[data-action="replay-close"]');
   await page.waitForSelector('.timeline .tl-range');
   console.log(`PASS replay of the day recording: ${day.join(' -> ')}, closed`);
+
+  // The city of 100,000 buildings: nothing is loaded before the button, little for the first look, a click tells the truth.
+  const cityFiles = [];
+  let cityBytes = 0;
+  page.on('response', async (res) => {
+    if (!new URL(res.url()).pathname.includes('/city/')) return;
+    cityFiles.push(res.url());
+    cityBytes += Number(res.headers()['content-length'] ?? (await res.body().catch(() => '')).length);
+  });
+  await page.waitForTimeout(500);
+  if (cityFiles.length) fail('the city must not be loaded before its button is pressed');
+  await page.click('.chip.city');
+  await page.waitForFunction(() => window.__mapViewer.city?.ready, null, { timeout: 60_000 });
+  const total = await page.textContent('.tl-top span');
+  if (!total.startsWith(`${BUILDING_COUNT.toLocaleString('ko-KR')}동`)) fail(`the city should count every building, got ${total}`);
+  if (cityFiles.length > MAX_FIRST_FILES || cityBytes > MAX_FIRST_BYTES) fail(`first look of the city: ${cityFiles.length} files, ${cityBytes} bytes`);
+  console.log(`PASS city of ${total}, first look ${cityFiles.length} files, ${(cityBytes / 1e6).toFixed(1)} MB before compression`);
+  for (const [x, y] of [[720, 450], [720, 400], [720, 350], [660, 450], [780, 450]]) {
+    await page.mouse.click(x, y);
+    // From far away the first click only flies closer.
+    await page.waitForTimeout(1_500);
+    if (await page.locator('.place-name').count()) break;
+  }
+  const chosen = Number((await page.textContent('.kv:last-child dd')).replace('CITY-', '')) - 1;
+  const real = buildCity()[chosen];
+  const card = (await page.textContent('.kvs')).replace(/\s+/g, '');
+  for (const text of [`용도${USES[real.use]}`, `지상층수${real.floors}`, `준공연도${real.year}`]) if (!card.includes(text)) fail(`building ${chosen}: "${card}" lacks "${text}"`);
+  console.log(`PASS a click shows building ${chosen + 1} as it was made`);
+  await page.click('[data-action="city-close"]');
+  await page.waitForFunction(() => !window.__mapViewer.city && /동/.test(document.querySelector('.tl-top span').textContent));
+  console.log('PASS city closed, sample city back');
 
   // Mobile: no horizontal overflow, bottom sheet opens.
   await page.setViewportSize({ width: 375, height: 812 });

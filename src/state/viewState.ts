@@ -13,6 +13,8 @@ export interface ViewState {
   year: number;
   /** A recording being replayed over the 3D city. */
   replay?: RecordKey;
+  /** The city of 100,000 buildings instead of the sample city. */
+  city?: boolean;
 }
 
 /** Share link hash: #m=2d&c=125.62,36.21&z=15.2&y=2025&l=... */
@@ -24,6 +26,7 @@ export function encodeHash(state: ViewState): string {
   p.set('y', String(state.year));
   p.set('l', serializeStack(state.stack));
   if (state.mode === '3d' && state.replay) p.set('r', state.replay);
+  if (state.mode === '3d' && state.city) p.set('city', '1');
   return `#${p.toString()}`;
 }
 
@@ -44,6 +47,7 @@ export function decodeHash(hash: string, fallback: ViewState): ViewState {
     zoom: Number.isFinite(zoom) && zoom >= 3 && zoom <= 21 ? zoom : fallback.zoom,
     year: Number.isInteger(year) && year >= YEAR_MIN && year <= YEAR_MAX ? year : fallback.year,
     replay: p.get('m') === '3d' && (p.get('r') === 'pool' || p.get('r') === 'day') ? (p.get('r') as RecordKey) : undefined,
+    city: p.get('m') === '3d' && p.get('city') === '1' ? true : undefined,
     stack: p.has('l') ? parseStack(p.get('l')) : fallback.stack,
   };
 }

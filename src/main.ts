@@ -27,11 +27,13 @@ import { CATEGORIES, LAYERS, getDef, initialStack, moveLayer, setAllVisible, set
 import { decodeHash, deleteMap, encodeHash, loadSavedMaps, saveMap, type ViewMode, type ViewState } from './state/viewState';
 import { CITY_NAME, SAMPLE_CENTER, YEAR_MAX, YEAR_MIN, locate, type BuildingProps } from './geo/sampleData';
 import { parseCoordinateQuery, transformPoint, type SupportedCrs } from './geo/crs';
-import { resolutionForScale, scaleDenominator } from './geo/cameraMath';
+import { resolutionForScale, scaleDenominator, type MapView2D } from './geo/cameraMath';
 import { formatScale, parseScale } from './geo/format';
 import { $, debounce, esc, icon, toast } from './ui/dom';
 import { RECORDS, ReplayPanel, isRecordKey } from './replay/panel';
 import type { RecordKey, Version } from './replay/replay';
+import { CITY_ORIGIN, CITY_RADIUS_M } from './city/city';
+import { cityLonLat } from './city/geodesy';
 import { HIDDEN_PROPERTIES, PROPERTY_LABELS, formatValue } from './ui/labels';
 
 const MERCATOR_Z0 = 156543.03392804097;
@@ -63,6 +65,8 @@ let layers3d: Layers3D = {
 };
 let map3d: Map3D | null = null;
 const replay = new ReplayPanel();
+/** Where the 3D view was before the big city was opened. Null while that is closed. */
+let beforeCity: MapView2D | null = null;
 let map3dLoading: Promise<Map3D> | null = null;
 
 const map2d = new Map2D($('#map2d'), { lon: state.lon, lat: state.lat, resolution: zoomToRes(state.zoom), rotation: 0, zoom: state.zoom });
@@ -101,11 +105,16 @@ function renderChips(): void {
     $('#chips').scrollLeft = 0;
     return;
   }
+  if (beforeCity) {
+    $('#chips').innerHTML = '<button type="button" class="chip city" data-action="home" aria-label="10만 동 도시, 처음 위치로"><span aria-hidden="true">🏙️</span>10만 동 도시</button><button type="button" class="chip more" data-action="city-close">도시 닫기 ✕</button>';
+    $('#chips').scrollLeft = 0;
+    return;
+  }
   const chips =
     state.mode === '3d'
       ? CHIPS_3D.map((c) => `<button type="button" class="chip" data-chip3d="${c.id}" aria-pressed="${layers3d[c.id].on}"><span aria-hidden="true">${c.emoji}</span>${c.label}</button>`)
       : CHIPS_2D.map((c) => `<button type="button" class="chip" data-chip="${c.id}" aria-pressed="${isOn(c.id)}"><span aria-hidden="true">${c.emoji}</span>${c.label}</button>`);
-  if (state.mode === '3d') chips.unshift('<button type="button" class="chip replay" data-replay="pool"><span aria-hidden="true">🛵</span>요청 재생</button>');
+  if (state.mode === '3d') chips.unshift('<button type="button" class="chip replay" data-replay="pool"><span aria-hidden="true">🛵</span>요청 재생</button>', '<button type="button" class="chip city" data-action="city-open"><span aria-hidden="true">🏙️</span>10만 동 도시</button>');
   chips.push(`<button type="button" class="chip more" data-open="${state.mode === '3d' ? 'scene' : 'layers'}">${state.mode === '3d' ? '3D 설정' : '레이어 더보기'} ›</button>`);
   $('#chips').innerHTML = chips.join('');
 }
@@ -116,13 +125,16 @@ const isOn = (id: string) => Boolean(state.stack.find((s) => s.id === id)?.visib
 
 function renderMenu(): void {
   const items: [string, string, string][] =
-    state.mode === '3d'
-      ? [['scene', '🧱', '3D 장면 설정'], ['maps', '🔖', '저장한 화면']]
+    beforeCity
+      ? [['maps', '🔖', '저장한 화면']]
+      : state.mode === '3d'
+        ? [['scene', '🧱', '3D 장면 설정'], ['maps', '🔖', '저장한 화면']]
       : [['layers', '🗂️', '레이어 관리'], ['stats', '📊', '현재 화면 분석'], ['maps', '🔖', '저장한 화면']];
   $('#menu').innerHTML = `<div class="menu-head"><span class="brand-mark" aria-hidden="true"></span><div><strong>Spatial Map Viewer</strong><small>OpenLayers 2D · Cesium 3D 데모</small></div></div>
     <ul>
       ${items.map(([v, e, l]) => `<li><button type="button" data-open="${v}"><span aria-hidden="true">${e}</span>${l}</button></li>`).join('')}
       <li><button type="button" data-replay="pool"><span aria-hidden="true">🛵</span>요청 기록 재생</button></li>
+      <li><button type="button" data-action="city-open"><span aria-hidden="true">🏙️</span>10만 동 도시</button></li>
       <li><button type="button" data-action="save-map"><span aria-hidden="true">💾</span>현재 화면 저장</button></li>
       <li><button type="button" data-action="copy-link"><span aria-hidden="true">🔗</span>현재 화면 링크 복사</button></li>
     </ul>
@@ -342,6 +354,11 @@ const TOOLS_2D: { id: string; label: string; icon: string }[] = [
   { id: 'draw-Polygon', label: '면 메모', icon: 'shape' },
 ];
 
+function timelineText({ total, newThisYear }: { total: number; newThisYear: number }): string {
+  if (map3d?.city && !map3d.city.ready) return '건물을 불러오는 중…';
+  return `${total.toLocaleString('ko-KR')}동<span class="tl-new"> · 그해 신축 ${newThisYear.toLocaleString('ko-KR')}동</span>`;
+}
+
 function renderDock(): void {
   const dock = $('#dock');
   if (replay.key) {
@@ -360,7 +377,7 @@ function renderDock(): void {
     dock.setAttribute('aria-label', '준공 연도 타임라인');
     dock.innerHTML = `<button type="button" class="play" data-action="play" aria-label="${playTimer ? '재생 멈춤' : '연도 순서대로 재생'}">${playTimer ? '❚❚' : '▶'}</button>
       <div class="tl-track">
-        <div class="tl-top"><strong>${layers3d.year}년까지 준공</strong><span>${stats ? `${stats.total}동 · 그해 신축 ${stats.newThisYear}동` : ''}</span></div>
+        <div class="tl-top"><strong>${layers3d.year}년까지 준공</strong><span>${stats ? timelineText(stats) : ''}</span></div>
         <input type="range" class="tl-range" min="${YEAR_MIN}" max="${YEAR_MAX}" step="1" value="${layers3d.year}" aria-label="기준 연도" />
         <div class="tl-ticks" aria-hidden="true">${ticks.join('')}</div>
       </div>
@@ -472,6 +489,7 @@ async function switchMode(mode: ViewMode): Promise<void> {
   stopPlay();
   onSelected(null);
   closeReplay();
+  closeCity();
   if (mode === '3d') {
     const view = map2d.getView();
     const loading = $('#loading');
@@ -513,6 +531,7 @@ async function switchMode(mode: ViewMode): Promise<void> {
 async function openReplay(key: RecordKey): Promise<void> {
   setMenu(false);
   if (state.mode !== '3d') await switchMode('3d');
+  closeCity();
   if (!map3d) return;
   selectTool('pan');
   stopPlay();
@@ -537,12 +556,66 @@ function closeReplay(): void {
   syncHash();
 }
 
+/* ------------------------------------------------ city of 100,000 */
+
+const inCity = (lon: number, lat: number) => {
+  const [e, n] = cityLonLat(CITY_RADIUS_M, CITY_RADIUS_M);
+  return Math.abs(lon - CITY_ORIGIN.lon) < e - CITY_ORIGIN.lon && Math.abs(lat - CITY_ORIGIN.lat) < n - CITY_ORIGIN.lat;
+};
+
+async function openCity(view: MapView2D | null = null): Promise<void> {
+  setMenu(false);
+  if (state.mode !== '3d') await switchMode('3d');
+  closeReplay();
+  if (!map3d || beforeCity) return;
+  selectTool('pan');
+  stopPlay();
+  onSelected(null);
+  openSheet(null);
+  const now = map3d.getView();
+  // A link can open the city right away. Then there is no view to go back to.
+  beforeCity = inCity(now.lon, now.lat) ? { lon: DEFAULT_STATE.lon, lat: DEFAULT_STATE.lat, resolution: zoomToRes(DEFAULT_STATE.zoom), rotation: 0 } : now;
+  map3d.update({ basemap: 'sample' });
+  document.body.classList.add('is-city');
+  const opened = map3d.openCity(new URL('./city/tileset.json', document.baseURI).href, view && inCity(view.lon, view.lat) ? view : null, () => {
+    renderDock();
+    if (map3d?.city?.failed) toast('건물 일부를 불러오지 못했습니다. 도시를 닫았다가 다시 열어 주세요.', 4000);
+  });
+  renderChips();
+  renderDock();
+  syncHash();
+  try {
+    if (await opened) renderDock();
+  } catch (err) {
+    console.error(err);
+    closeCity();
+    toast('도시를 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.', 4000);
+  }
+}
+
+function closeCity(): void {
+  if (!beforeCity) return;
+  const back = beforeCity;
+  beforeCity = null;
+  stopPlay();
+  onSelected(null);
+  map3d?.closeCity();
+  map3d?.update({ basemap });
+  map3d?.setFromView(back);
+  document.body.classList.remove('is-city');
+  renderChips();
+  renderDock();
+  syncHash();
+}
+
 /* ---------------------------------------------------------- 3D timeline */
 
 function setYear(year: number): void {
   layers3d = { ...layers3d, year };
   state = { ...state, year };
   map3d?.update({ year });
+  // The chosen building may not stand yet in this year.
+  if (beforeCity && Number(selected?.properties.builtYear) > year) onSelected(null);
   renderDock();
   if (sheet === 'scene') renderSheet();
   syncHash();
@@ -569,6 +642,7 @@ function togglePlay(): void {
 
 function onSelected(s: SelectedFeature | null): void {
   selected = s;
+  if (!s) map3d?.city?.deselect();
   if (s) openSheet('info');
   else if (sheet === 'info') {
     sheet = sheetBeforeInfo;
@@ -610,11 +684,14 @@ function searchHits(query: string): SearchHit[] {
 }
 
 function goTo(lon: number, lat: number, zoom = 17): void {
+  if (!inCity(lon, lat)) closeCity();
   if (state.mode === '3d' && map3d) map3d.flyTo(lon, lat, 900);
   else map2d.flyTo(lon, lat, zoom);
 }
 
 function goToFeature(id: string): void {
+  if (map3d?.city && selected?.id === id) return map3d.flyTo(Number(selected.lon), Number(selected.lat), 520);
+  closeCity();
   if (state.mode === '3d' && map3d) {
     if (!map3d.selectById(id)) {
       const ext = map2d.findFeature(id)?.getGeometry()?.getExtent();
@@ -675,7 +752,7 @@ function runHit(i: number): void {
 
 function updatePlace(lon: number, lat: number, resolution: number): void {
   const loc = locate(lon, lat);
-  $('#foot-place').textContent = loc ? `${CITY_NAME} ${loc.gu} ${loc.dong}` : `${CITY_NAME} 영역 밖`;
+  $('#foot-place').textContent = beforeCity ? '10만 동 가상 도시' : loc ? `${CITY_NAME} ${loc.gu} ${loc.dong}` : `${CITY_NAME} 영역 밖`;
   const scale = $('#scale-input') as HTMLInputElement;
   if (document.activeElement !== scale) scale.value = formatScale(scaleDenominator(resolution, lat));
   if (state.mode === '3d') showCoord(lon, lat);
@@ -693,13 +770,14 @@ const CRS_CYCLE: SupportedCrs[] = ['EPSG:5186', 'EPSG:4326', 'EPSG:3857'];
 
 const syncHash = debounce(() => {
   const v = currentView();
-  state = { ...state, lon: v.lon, lat: v.lat, zoom: resToZoom(v.resolution), year: layers3d.year, replay: replay.key ?? undefined };
+  state = { ...state, lon: v.lon, lat: v.lat, zoom: resToZoom(v.resolution), year: layers3d.year, replay: replay.key ?? undefined, city: beforeCity ? true : undefined };
   history.replaceState(null, '', encodeHash(state));
 }, 300);
 
 function applyState(next: ViewState): void {
   selectTool('pan');
   closeReplay();
+  closeCity();
   const targetMode = next.mode;
   state = { ...next, mode: state.mode };
   layers3d = { ...layers3d, year: next.year };
@@ -711,10 +789,12 @@ function applyState(next: ViewState): void {
     void switchMode(targetMode).then(() => {
       map3d?.setFromView(view);
       if (next.replay) void openReplay(next.replay);
+      else if (next.city) void openCity(view);
     });
   } else if (state.mode === '3d') {
     map3d?.setFromView(view);
     if (next.replay) void openReplay(next.replay);
+    else if (next.city) void openCity(view);
   }
   renderAll();
 }
@@ -737,6 +817,7 @@ function renderAll(): void {
 }
 
 function goHome(): void {
+  if (map3d?.city) return map3d.city.overview(0.9);
   const view = { lon: DEFAULT_STATE.lon, lat: DEFAULT_STATE.lat, resolution: zoomToRes(DEFAULT_STATE.zoom), rotation: 0 };
   if (state.mode === '3d') map3d?.setFromView(view);
   else map2d.setView(view, true);
@@ -827,6 +908,7 @@ document.addEventListener('click', async (e) => {
       return setMenu(Boolean($("#menu").hidden));
     case 'close-sheet':
       if (sheet === 'info') map2d.select(null);
+      map3d?.city?.deselect();
       sheetBeforeInfo = null;
       selected = null;
       return openSheet(null);
@@ -853,6 +935,10 @@ document.addEventListener('click', async (e) => {
       return replay.pick(-1);
     case 'replay-close':
       return closeReplay();
+    case 'city-open':
+      return void (await openCity());
+    case 'city-close':
+      return closeCity();
     case 'play':
       return togglePlay();
     case 'clear':
@@ -1053,9 +1139,10 @@ renderAll();
   showCoord(v.lon, v.lat);
 }
 if (state.mode === '3d') {
-  const asked = state.replay;
+  const { replay: asked, city } = state;
+  const view = { lon: state.lon, lat: state.lat, resolution: zoomToRes(state.zoom), rotation: 0 };
   state = { ...state, mode: '2d' };
-  void switchMode('3d').then(() => (asked ? openReplay(asked) : undefined));
+  void switchMode('3d').then(() => (asked ? openReplay(asked) : city ? openCity(view) : undefined));
 }
 
 // Read-only hook for the end-to-end smoke test.
@@ -1075,6 +1162,9 @@ if (state.mode === '3d') {
   get replay() {
     const r = map3d?.replay;
     return r ? { key: replay.key, t: r.t, playing: r.playing, selected: r.selected } : null;
+  },
+  get city() {
+    return map3d?.city ? { ready: map3d.city.ready } : null;
   },
   /** Cesium viewer for automated checks (null until 3D has been opened). */
   get viewer3d() {

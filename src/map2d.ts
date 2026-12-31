@@ -34,6 +34,9 @@ export interface SelectedFeature {
   layerName: string;
   id: string;
   properties: Record<string, unknown>;
+  /** Where it is, when the 2D map does not know it. */
+  lon?: number;
+  lat?: number;
 }
 
 const USE_COLORS: Record<string, string> = { 주거: '#93c5fd', 상업: '#fbbf24', 업무: '#c4b5fd', 공공: '#6ee7b7' };

@@ -3,7 +3,7 @@
  * - ground: the generated island, roads and parks drawn to a canvas and draped as one image tile
  *   (OpenStreetMap tiles only as an optional reference background; no ion / Bing imagery)
  * - terrain: CustomHeightmapTerrainProvider built from the synthetic sample terrain function
- * - buildings: sample footprints extruded by floor count (no 3D Tiles, no OSM Buildings)
+ * - buildings: sample footprints extruded by floor count, and a second city of 100,000 buildings as 3D Tiles (src/city)
  */
 import {
   BoundingSphere,
@@ -47,6 +47,7 @@ import { DEFAULT_PITCH, cameraToView, viewToCamera, type MapView2D } from './geo
 import { formatLength } from './geo/format';
 import type { BasemapId, SelectedFeature } from './map2d';
 import { Replay3D, type Playing } from './replay/replay3d';
+import { City3D } from './city/city3d';
 
 const USE_COLORS: Record<string, string> = { 주거: '#93c5fd', 상업: '#fbbf24', 업무: '#c4b5fd', 공공: '#6ee7b7' };
 const NEW_COLOR = '#f472b6';
@@ -87,6 +88,8 @@ export class Map3D {
   /** Recorded requests over the city, while that is open. */
   replay: Replay3D | null = null;
   private onCall: ((i: number) => void) | null = null;
+  /** The city of 100,000 buildings, while that is open. */
+  city: City3D | null = null;
 
   constructor(container: HTMLElement, data: SampleData, initial: Layers3D) {
     this.data = data;
@@ -129,6 +132,7 @@ export class Map3D {
         scene.canvas.style.cursor = this.replay.pick(e.endPosition) >= 0 ? 'pointer' : '';
         return;
       }
+      if (this.city) return;
       const picked = scene.pick(e.endPosition);
       scene.canvas.style.cursor = picked?.id && this.buildingOf(picked.id) ? 'pointer' : '';
     }, ScreenSpaceEventType.MOUSE_MOVE);
@@ -423,11 +427,13 @@ export class Map3D {
     if (terrainChanged) this.viewer.terrainProvider = this.makeTerrain();
     if (next.buildings || next.year !== undefined || terrainChanged) this.applyBuildings();
     if (next.boundaries) this.applyBoundaries();
+    if (next.year !== undefined) this.city?.setYear(next.year);
     if (terrainChanged) this.replay?.refresh();
   }
 
   /** Buildings visible for the selected year, newest first, for the side panel summary. */
   stats(): { total: number; newThisYear: number; byYear: { year: number; count: number }[] } {
+    if (this.city) return this.city.stats();
     const visible = this.buildings.filter((b) => b.props.builtYear <= this.state.year);
     const byYear: { year: number; count: number }[] = [];
     for (let y = this.state.year; y >= YEAR_MAX - 6 && y >= 2019; y--) {
@@ -453,6 +459,13 @@ export class Map3D {
     if (this.replay) {
       this.onCall?.(this.replay.pick(position));
       return;
+    }
+    if (this.city) {
+      const hit = this.city.select(position);
+      // From far away several buildings are one block, so go there first.
+      if (hit && !('id' in hit)) this.flyTo(hit.lon, hit.lat);
+      const chosen = hit && 'id' in hit ? { layerId: 'building', layerName: '3D 건물', ...hit } : null;
+      return this.selectHandlers.forEach((h) => h(chosen));
     }
     const picked = this.viewer.scene.pick(position);
     this.select(picked?.id ? this.buildingOf(picked.id) ?? null : null);
@@ -494,6 +507,31 @@ export class Map3D {
     this.replay?.destroy();
     this.replay = null;
     this.onCall = null;
+  }
+
+  /** Shows the city; `view` is where to look, or nothing for its first look. False when it was closed while loading. */
+  async openCity(url: string, view: MapView2D | null, onReady: () => void): Promise<boolean> {
+    this.select(null);
+    this.closeCity();
+    this.clearMeasure();
+    const city = new City3D(this.viewer, this.state.year, onReady);
+    this.city = city;
+    if (view) this.setFromView(view);
+    else city.overview();
+    try {
+      return await city.load(url);
+    } catch (err) {
+      if (this.city !== city) return false;
+      this.closeCity();
+      throw err;
+    }
+  }
+
+  closeCity(): void {
+    if (!this.city) return;
+    this.clearMeasure();
+    this.city.destroy();
+    this.city = null;
   }
 
   private lookAtServer(): void {
@@ -550,6 +588,7 @@ export class Map3D {
   /** Places the 3D camera to match a 2D view (same centre, heading and ground coverage). */
   setFromView(view: MapView2D): void {
     const camera = this.viewer.camera;
+    camera.cancelFlight();
     const fovy = (camera.frustum as PerspectiveFrustum).fovy ?? CesiumMath.toRadians(60);
     const cam = viewToCamera(view, Math.max(200, this.viewer.scene.canvas.clientHeight), fovy, DEFAULT_PITCH);
     const target = Cartesian3.fromDegrees(cam.lon, cam.lat, this.terrainBase(cam.lon, cam.lat));
